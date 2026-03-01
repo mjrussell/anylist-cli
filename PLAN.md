@@ -37,6 +37,7 @@ Important behavior from the package internals:
 - Event date is encoded as `YYYY-MM-DD` (date-only, no time).
 - Label CRUD methods are not exposed; only existing labels can be referenced by `labelId`.
 - No built-in `getRecipeByName` or `getMealPlanningEventById`; we need local lookup helpers.
+- Known bug (current `anylist` npm package): queue/undated meal-plan items (`date = null`) are constructed as `new Date()` in memory, which can incorrectly look like "scheduled today".
 
 ## Proposed Command Surface
 Add a new parent command with subcommands:
@@ -105,6 +106,9 @@ Behavior:
 ### `meal list`
 - `getMealPlanningCalendarEvents(client, refresh = true)`
   - Underlying: `client.getMealPlanningCalendarEvents(true)`
+- Filter out queue/undated events affected by upstream bug:
+  - Keep events only when the UTC time portion is exactly `00:00:00.000`.
+  - Practical check: `event.date instanceof Date && event.date.toISOString().endsWith("T00:00:00.000Z")`.
 - Optional local filtering by `date` range.
 - Return normalized `MealPlanEventInfo[]`.
 
@@ -130,6 +134,7 @@ Behavior:
 
 ### `meal remove`
 - Load events: `await client.getMealPlanningCalendarEvents(true)`
+- Apply the same scheduled-event filter (UTC midnight only) before ID lookup.
 - Resolve event by identifier.
 - `await event.delete()`
 
@@ -165,6 +170,7 @@ Add wrappers/helpers:
 - `removeMealPlanEvent(...)`
 
 These follow existing conventions: keep raw package calls in `client.ts`, keep CLI formatting concerns in `cli.ts`.
+`getMealPlanEvents(client)` will centralize the queue bug mitigation so all callers get the same behavior.
 
 ### `src/cli.ts`
 Add new `meal` parent command and subcommands, using existing patterns for:
@@ -177,6 +183,7 @@ Add new `meal` parent command and subcommands, using existing patterns for:
 ## Validation and UX Rules
 - Date validation: strict `YYYY-MM-DD`; invalid values return `ExitCode.InvalidUsage` (2).
 - Ambiguous recipe/label name matches return a clear error and prompt using IDs.
+- Queue bug mitigation: commands in this version operate on scheduled events only (UTC-midnight dates) and intentionally exclude undated queue items until first-class queue support is added.
 - Not-found cases:
   - unknown recipe
   - unknown label
@@ -199,4 +206,3 @@ Deferred (possible future follow-up):
 - Move/copy events between days
 - Label management (create/update/delete), since the package does not currently expose dedicated label mutation helpers
 - Recipe CRUD commands in this CLI (not required for scheduling existing recipes)
-
