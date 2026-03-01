@@ -49,7 +49,7 @@ export interface AnyListMealPlanEvent {
 }
 
 export interface AnyListClient {
-  login(): Promise<void>;
+  login(connectWebSocket?: boolean): Promise<void>;
   teardown(): void;
   getLists(): Promise<AnyListList[]>;
   getListByName(name: string): AnyListList | undefined;

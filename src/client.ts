@@ -85,7 +85,7 @@ export async function getClient(
   password: string
 ): Promise<AnyListClient> {
   const client = new AnyList({ email, password }) as AnyListClient;
-  await client.login();
+  await client.login(false);
   clientInstance = client;
   return client;
 }
