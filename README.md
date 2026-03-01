@@ -3,7 +3,7 @@
 > **⚠️ Unofficial CLI for AnyList**  
 > Not affiliated with or endorsed by AnyList.
 
-A command-line interface for managing your [AnyList](https://www.anylist.com) grocery and shopping lists.
+A command-line interface for managing your [AnyList](https://www.anylist.com) shopping lists and meal planning.
 
 ## Installation
 
@@ -82,6 +82,29 @@ anylist remove "Grocery" "Milk"
 # Clear all checked items
 anylist clear "Grocery"
 ```
+
+### Meal Planning
+
+```bash
+# List scheduled meal plan events
+anylist meal list
+anylist meal list --date "2026-03-01"
+anylist meal list --json
+
+# List available meal labels
+anylist meal labels
+
+# Add a note event
+anylist meal add-note --date "2026-03-01" --title "Taco Night" --label Dinner
+
+# Add a recipe event
+anylist meal add-recipe --date "2026-03-01" --recipe "Spaghetti Bolognese" --label Dinner
+
+# Remove a scheduled meal event
+anylist meal remove "<event-id>"
+```
+
+Note: this version only operates on scheduled meal events (with dates). Queue/undated meal items are not currently supported.
 
 ### Categories
 

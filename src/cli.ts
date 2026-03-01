@@ -13,6 +13,14 @@ import {
   uncheckItem,
   removeItem,
   clearChecked,
+  getMealPlanEvents,
+  getMealPlanLabels,
+  findMealLabelsByNameOrId,
+  getRecipes,
+  findRecipesByNameOrId,
+  addMealPlanNote,
+  addMealPlanRecipe,
+  removeMealPlanEvent,
 } from "./client.js";
 import {
   loadConfig,
@@ -21,7 +29,12 @@ import {
   requireConfig,
   getConfigPath,
 } from "./config.js";
-import { ANYLIST_CATEGORIES, ExitCode, type CategoryName } from "./types.js";
+import {
+  ANYLIST_CATEGORIES,
+  ExitCode,
+  type CategoryName,
+  type MealPlanEventInfo,
+} from "./types.js";
 import { setNoColor, printError, printSuccess, style } from "./output.js";
 
 const VERSION = "0.1.0";
@@ -30,7 +43,7 @@ const program = new Command();
 
 program
   .name("anylist")
-  .description("Unofficial CLI for AnyList grocery and shopping lists")
+  .description("Unofficial CLI for AnyList shopping lists and meal planning")
   .version(VERSION, "-V, --version", "Show version number")
   .option("--no-color", "Disable colored output")
   .configureOutput({
@@ -120,6 +133,48 @@ async function getAuthenticatedClient() {
     );
     process.exit(ExitCode.AuthFailure);
   }
+}
+
+function parseIsoDate(value: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return null;
+  }
+  const date = new Date(`${value}T00:00:00.000Z`);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  if (date.toISOString().slice(0, 10) !== value) {
+    return null;
+  }
+  return date;
+}
+
+function requireIsoDate(value: string, fieldName: string): string {
+  const date = parseIsoDate(value);
+  if (!date) {
+    printError(`Invalid ${fieldName}: ${value}. Expected YYYY-MM-DD.`);
+    process.exit(ExitCode.InvalidUsage);
+  }
+  return date.toISOString().slice(0, 10);
+}
+
+function filterMealEventsByDate(
+  events: MealPlanEventInfo[],
+  options: { date?: string; from?: string; to?: string }
+): MealPlanEventInfo[] {
+  if (options.date) {
+    return events.filter((event) => event.date === options.date);
+  }
+
+  return events.filter((event) => {
+    if (options.from && event.date < options.from) {
+      return false;
+    }
+    if (options.to && event.date > options.to) {
+      return false;
+    }
+    return true;
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -500,6 +555,300 @@ program
           `Cleared ${count} checked item${count === 1 ? "" : "s"} from ${list.name}`
         );
       }
+    } catch (error) {
+      printError(error instanceof Error ? error.message : String(error));
+      process.exit(ExitCode.Failure);
+    }
+  });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MEAL PLANNING COMMANDS
+// ─────────────────────────────────────────────────────────────────────────────
+
+const mealCommand = program
+  .command("meal")
+  .description("Manage meal planning events");
+
+mealCommand
+  .command("list")
+  .description("List scheduled meal planning events")
+  .option("--date <date>", "Only show events on date (YYYY-MM-DD)")
+  .option("--from <date>", "Start date inclusive (YYYY-MM-DD)")
+  .option("--to <date>", "End date inclusive (YYYY-MM-DD)")
+  .option("--json", "Output as JSON")
+  .action(
+    async (options: {
+      date?: string;
+      from?: string;
+      to?: string;
+      json?: boolean;
+    }) => {
+      try {
+        if (options.date && (options.from || options.to)) {
+          printError("Use either --date or --from/--to filters, not both.");
+          process.exit(ExitCode.InvalidUsage);
+        }
+
+        const date = options.date
+          ? requireIsoDate(options.date, "--date")
+          : undefined;
+        const from = options.from
+          ? requireIsoDate(options.from, "--from")
+          : undefined;
+        const to = options.to ? requireIsoDate(options.to, "--to") : undefined;
+
+        if (from && to && from > to) {
+          printError("--from must be earlier than or equal to --to.");
+          process.exit(ExitCode.InvalidUsage);
+        }
+
+        const client = await getAuthenticatedClient();
+        const events = await getMealPlanEvents(client);
+        teardown();
+
+        const filtered = filterMealEventsByDate(events, { date, from, to });
+        const sorted = [...filtered].sort((a, b) => {
+          if (a.date !== b.date) return a.date.localeCompare(b.date);
+          return a.identifier.localeCompare(b.identifier);
+        });
+
+        if (options.json) {
+          console.log(JSON.stringify(sorted, null, 2));
+          return;
+        }
+
+        if (sorted.length === 0) {
+          console.log("No scheduled meal plan events found.");
+          return;
+        }
+
+        let currentDate = "";
+        for (const event of sorted) {
+          if (event.date !== currentDate) {
+            if (currentDate) console.log("");
+            currentDate = event.date;
+            console.log(style.bold(event.date));
+          }
+
+          const title = event.title || event.recipeName || "(untitled)";
+          const labelText = event.labelName ? ` [${event.labelName}]` : "";
+          const detailsText = event.details ? style.dim(` - ${event.details}`) : "";
+          const idText = style.dim(` #${event.identifier}`);
+          console.log(`  • ${title}${labelText}${detailsText}${idText}`);
+        }
+      } catch (error) {
+        printError(error instanceof Error ? error.message : String(error));
+        process.exit(ExitCode.Failure);
+      }
+    }
+  );
+
+mealCommand
+  .command("labels")
+  .description("List available meal planning labels")
+  .option("--json", "Output as JSON")
+  .action(async (options: { json?: boolean }) => {
+    try {
+      const client = await getAuthenticatedClient();
+      const labels = await getMealPlanLabels(client);
+      teardown();
+
+      if (options.json) {
+        console.log(JSON.stringify(labels, null, 2));
+        return;
+      }
+
+      if (labels.length === 0) {
+        console.log("No meal planning labels found.");
+        return;
+      }
+
+      console.log("Meal labels:\n");
+      for (const label of labels) {
+        const color = label.hexColor ? style.dim(` ${label.hexColor}`) : "";
+        console.log(`  • ${style.bold(label.name)}${color} ${style.dim(`#${label.identifier}`)}`);
+      }
+    } catch (error) {
+      printError(error instanceof Error ? error.message : String(error));
+      process.exit(ExitCode.Failure);
+    }
+  });
+
+mealCommand
+  .command("add-note")
+  .description("Add a note to meal planning")
+  .requiredOption("--date <date>", "Event date (YYYY-MM-DD)")
+  .requiredOption("--title <title>", "Event title")
+  .option("--details <details>", "Event details")
+  .option("--label <label>", "Label name or identifier")
+  .option("--json", "Output as JSON")
+  .action(
+    async (options: {
+      date: string;
+      title: string;
+      details?: string;
+      label?: string;
+      json?: boolean;
+    }) => {
+      try {
+        const date = requireIsoDate(options.date, "--date");
+        const client = await getAuthenticatedClient();
+
+        let labelId: string | undefined;
+        if (options.label) {
+          const labels = await getMealPlanLabels(client);
+          const matches = findMealLabelsByNameOrId(labels, options.label);
+          if (matches.length === 0) {
+            teardown();
+            printError(`Meal label not found: ${options.label}`);
+            process.exit(ExitCode.Failure);
+          }
+          if (matches.length > 1) {
+            teardown();
+            printError(`Label "${options.label}" is ambiguous. Use a label identifier.`);
+            for (const match of matches) {
+              console.error(`  ${match.name} (${match.identifier})`);
+            }
+            process.exit(ExitCode.InvalidUsage);
+          }
+          labelId = matches[0]?.identifier;
+        }
+
+        const event = await addMealPlanNote(client, {
+          date,
+          title: options.title,
+          details: options.details,
+          labelId,
+        });
+        teardown();
+
+        if (options.json) {
+          console.log(JSON.stringify(event, null, 2));
+        } else {
+          printSuccess(`Added meal plan note "${event.title}" on ${event.date}`);
+        }
+      } catch (error) {
+        printError(error instanceof Error ? error.message : String(error));
+        process.exit(ExitCode.Failure);
+      }
+    }
+  );
+
+mealCommand
+  .command("add-recipe")
+  .description("Add a recipe to meal planning")
+  .requiredOption("--date <date>", "Event date (YYYY-MM-DD)")
+  .requiredOption("--recipe <recipe>", "Recipe name or identifier")
+  .option("--title <title>", "Event title override")
+  .option("--details <details>", "Event details")
+  .option("--label <label>", "Label name or identifier")
+  .option("--scale <scale>", "Recipe scale factor")
+  .option("--json", "Output as JSON")
+  .action(
+    async (options: {
+      date: string;
+      recipe: string;
+      title?: string;
+      details?: string;
+      label?: string;
+      scale?: string;
+      json?: boolean;
+    }) => {
+      try {
+        const date = requireIsoDate(options.date, "--date");
+        let recipeScaleFactor: number | undefined;
+        if (options.scale !== undefined) {
+          const parsed = Number(options.scale);
+          if (!Number.isFinite(parsed) || parsed <= 0) {
+            printError(`Invalid --scale value: ${options.scale}`);
+            process.exit(ExitCode.InvalidUsage);
+          }
+          recipeScaleFactor = parsed;
+        }
+
+        const client = await getAuthenticatedClient();
+        const recipes = await getRecipes(client);
+        const recipeMatches = findRecipesByNameOrId(recipes, options.recipe);
+        if (recipeMatches.length === 0) {
+          teardown();
+          printError(`Recipe not found: ${options.recipe}`);
+          process.exit(ExitCode.Failure);
+        }
+        if (recipeMatches.length > 1) {
+          teardown();
+          printError(
+            `Recipe "${options.recipe}" is ambiguous. Use a recipe identifier.`
+          );
+          for (const match of recipeMatches) {
+            console.error(`  ${match.name} (${match.identifier})`);
+          }
+          process.exit(ExitCode.InvalidUsage);
+        }
+
+        let labelId: string | undefined;
+        if (options.label) {
+          const labels = await getMealPlanLabels(client);
+          const matches = findMealLabelsByNameOrId(labels, options.label);
+          if (matches.length === 0) {
+            teardown();
+            printError(`Meal label not found: ${options.label}`);
+            process.exit(ExitCode.Failure);
+          }
+          if (matches.length > 1) {
+            teardown();
+            printError(`Label "${options.label}" is ambiguous. Use a label identifier.`);
+            for (const match of matches) {
+              console.error(`  ${match.name} (${match.identifier})`);
+            }
+            process.exit(ExitCode.InvalidUsage);
+          }
+          labelId = matches[0]?.identifier;
+        }
+
+        const recipe = recipeMatches[0];
+        if (!recipe) {
+          teardown();
+          printError(`Recipe not found: ${options.recipe}`);
+          process.exit(ExitCode.Failure);
+        }
+        const event = await addMealPlanRecipe(client, {
+          date,
+          recipeId: recipe.identifier,
+          title: options.title || recipe.name,
+          details: options.details,
+          labelId,
+          recipeScaleFactor,
+        });
+        teardown();
+
+        if (options.json) {
+          console.log(JSON.stringify(event, null, 2));
+        } else {
+          printSuccess(`Added recipe "${recipe.name}" to ${event.date}`);
+        }
+      } catch (error) {
+        printError(error instanceof Error ? error.message : String(error));
+        process.exit(ExitCode.Failure);
+      }
+    }
+  );
+
+mealCommand
+  .command("remove")
+  .description("Remove a scheduled meal planning event")
+  .argument("<event-id>", "Meal planning event identifier")
+  .action(async (eventId: string) => {
+    try {
+      const client = await getAuthenticatedClient();
+      const removed = await removeMealPlanEvent(client, eventId);
+      teardown();
+
+      if (!removed) {
+        printError(`Meal planning event not found: ${eventId}`);
+        process.exit(ExitCode.Failure);
+      }
+
+      printSuccess(`Removed meal planning event ${eventId}`);
     } catch (error) {
       printError(error instanceof Error ? error.message : String(error));
       process.exit(ExitCode.Failure);
