@@ -17,6 +17,15 @@ export {
   uncheckItem,
   removeItem,
   clearChecked,
+  getMealPlanEvents,
+  findMealPlanEventById,
+  getMealPlanLabels,
+  findMealLabelsByNameOrId,
+  getRecipes,
+  findRecipesByNameOrId,
+  addMealPlanNote,
+  addMealPlanRecipe,
+  removeMealPlanEvent,
 } from "./client.js";
 
 // Re-export types
@@ -24,8 +33,14 @@ export type {
   AnyListClient,
   AnyListList,
   AnyListItem,
+  AnyListMealPlanEvent,
+  AnyListMealPlanLabel,
+  AnyListRecipe,
   ListInfo,
   ItemInfo,
+  MealPlanEventInfo,
+  MealPlanLabelInfo,
+  RecipeInfo,
   CategoryName,
 } from "./types.js";
 

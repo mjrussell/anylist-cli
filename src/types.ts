@@ -20,6 +20,34 @@ export interface AnyListList {
   getItemByName(name: string): AnyListItem | undefined;
 }
 
+export interface AnyListMealPlanLabel {
+  identifier: string;
+  calendarId: string;
+  hexColor?: string;
+  logicalTimestamp?: number;
+  name: string;
+  sortIndex?: number;
+}
+
+export interface AnyListRecipe {
+  identifier: string;
+  name: string;
+}
+
+export interface AnyListMealPlanEvent {
+  identifier: string;
+  date: Date | null | undefined;
+  title?: string;
+  details?: string;
+  labelId?: string;
+  label?: AnyListMealPlanLabel | null;
+  recipeId?: string;
+  recipe?: AnyListRecipe | null;
+  recipeScaleFactor?: number;
+  save(): Promise<void>;
+  delete(): Promise<void>;
+}
+
 export interface AnyListClient {
   login(): Promise<void>;
   teardown(): void;
@@ -30,6 +58,19 @@ export interface AnyListClient {
     quantity?: string;
     categoryMatchId?: string;
   }): AnyListItem;
+  getMealPlanningCalendarEvents(
+    refreshCache?: boolean
+  ): Promise<AnyListMealPlanEvent[]>;
+  createEvent(options: {
+    date: string | Date | null;
+    title?: string;
+    details?: string;
+    labelId?: string;
+    recipeId?: string;
+    recipeScaleFactor?: number;
+  }): Promise<AnyListMealPlanEvent>;
+  getRecipes(refreshCache?: boolean): Promise<AnyListRecipe[]>;
+  mealPlanningCalendarEventLabels?: AnyListMealPlanLabel[];
 }
 
 /**
@@ -51,6 +92,39 @@ export interface ItemInfo {
   checked: boolean;
   identifier: string;
   categoryMatchId: string;
+}
+
+/**
+ * Serializable meal plan event info for JSON output
+ */
+export interface MealPlanEventInfo {
+  identifier: string;
+  date: string;
+  title: string;
+  details: string;
+  labelId: string;
+  labelName: string;
+  recipeId: string;
+  recipeName: string;
+  recipeScaleFactor: number | null;
+}
+
+/**
+ * Serializable meal plan label info for JSON output
+ */
+export interface MealPlanLabelInfo {
+  identifier: string;
+  name: string;
+  hexColor: string;
+  sortIndex: number | null;
+}
+
+/**
+ * Serializable recipe info for lookups/output
+ */
+export interface RecipeInfo {
+  identifier: string;
+  name: string;
 }
 
 /**
